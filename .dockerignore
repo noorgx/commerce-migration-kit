@@ -1,0 +1,7 @@
+.git
+**/vendor
+migrator/var
+mocks/var
+docs
+*.log
+deploy/terraform/.terraform

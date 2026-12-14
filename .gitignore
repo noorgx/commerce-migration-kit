@@ -1,0 +1,11 @@
+vendor/
+/migrator/var/
+/mocks/var/
+/mocks/shopify/schema.ast.php
+*.log
+.env
+.terraform/
+*.tfstate*
+.terraform.lock.hcl
+.phpunit.cache/
+.phpunit.result.cache

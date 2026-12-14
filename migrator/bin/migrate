@@ -1,0 +1,15 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/../vendor/autoload.php';
+
+use Cmk\Migrator\Command\MigrateCommand;
+use Cmk\Migrator\Command\ReconcileCommand;
+use Cmk\Migrator\Command\StatusCommand;
+use Symfony\Component\Console\Application;
+
+$app = new Application('magento-migrator', '1.0.0');
+$app->addCommands([new MigrateCommand(), new ReconcileCommand(), new StatusCommand()]);
+$app->run();

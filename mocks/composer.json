@@ -1,0 +1,13 @@
+{
+    "name": "cmk/mocks",
+    "description": "Stateful local stand-ins for the Shopify Admin GraphQL and BigCommerce REST APIs",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.4",
+        "ext-pdo_sqlite": "*",
+        "webonyx/graphql-php": "^15.20"
+    },
+    "autoload": { "psr-4": { "Cmk\\Mocks\\": "src/" } },
+    "config": { "sort-packages": true }
+}

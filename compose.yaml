@@ -1,0 +1,102 @@
+# Profiles: `woo` (WooCommerce + plugin), `magento` (source store), `targets` (Shopify and
+# BigCommerce mocks). Example: docker compose --profile magento --profile targets up -d
+name: cmk
+
+services:
+  # ---- WooCommerce -----------------------------------------------------------
+  wp-db:
+    profiles: [woo]
+    image: mariadb:11.4.14
+    environment: { MARIADB_DATABASE: wordpress, MARIADB_USER: wp, MARIADB_PASSWORD: wp, MARIADB_RANDOM_ROOT_PASSWORD: '1' }
+    volumes: [wp-db:/var/lib/mysql]
+    healthcheck: { test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized'], interval: 5s, retries: 30 }
+  wp-redis:
+    profiles: [woo]
+    image: redis:8.6.10-alpine
+    command: ['redis-server', '--maxmemory', '256mb', '--maxmemory-policy', 'allkeys-lru']
+  wordpress:
+    profiles: [woo]
+    build: { context: ., dockerfile: woocommerce/Dockerfile }
+    ports: ['8080:80']
+    environment:
+      WORDPRESS_DB_HOST: wp-db
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: wp
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_REDIS_HOST', 'wp-redis');
+        define('WP_REDIS_DISABLED', getenv('WP_REDIS_DISABLED') === '1');
+        define('DISABLE_WP_CRON', true);
+      WP_REDIS_DISABLED: ${WP_REDIS_DISABLED:-0}
+      PERF_TUNING: ${PERF_TUNING:-0}
+    volumes: [wp-html:/var/www/html, ./woocommerce/plugins/b2b-subscriptions:/var/www/html/wp-content/plugins/b2b-subscriptions]
+    depends_on: { wp-db: { condition: service_healthy }, wp-redis: { condition: service_started } }
+
+  # ---- Magento (Mage-OS) source ---------------------------------------------
+  mage-db:
+    profiles: [magento]
+    image: mariadb:11.4.14
+    environment: { MARIADB_DATABASE: magento, MARIADB_USER: magento, MARIADB_PASSWORD: magento, MARIADB_RANDOM_ROOT_PASSWORD: '1' }
+    volumes: [mage-db:/var/lib/mysql]
+    healthcheck: { test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized'], interval: 5s, retries: 30 }
+  opensearch:
+    profiles: [magento]
+    image: opensearchproject/opensearch:2.19.8
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: 'true'
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes: [mage-search:/usr/share/opensearch/data]
+  magento:
+    profiles: [magento]
+    build: ./magento
+    ports: ['8082:8082']
+    environment:
+      DB_HOST: mage-db
+      SEARCH_HOST: opensearch
+      BASE_URL: http://localhost:8082/
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: ${MAGENTO_ADMIN_PASSWORD:-Admin12345!}  # local test store only
+    volumes: [mage-code-etc:/var/www/magento/app/etc, mage-media:/var/www/magento/pub/media]
+    depends_on: { mage-db: { condition: service_healthy }, opensearch: { condition: service_started } }
+
+  # ---- Target stand-ins (Shopify GraphQL, BigCommerce REST) ---------------------
+  shopify-mock:
+    profiles: [targets]
+    build: { context: ., dockerfile: mocks/Dockerfile }
+    command: ['php', '-S', '0.0.0.0:8090', 'shopify/server.php']
+    environment: { PHP_CLI_SERVER_WORKERS: '4' }
+    ports: ['8090:8090']
+    volumes: [mock-data:/data]
+  bigcommerce-mock:
+    profiles: [targets]
+    build: { context: ., dockerfile: mocks/Dockerfile }
+    command: ['php', '-S', '0.0.0.0:8091', 'bigcommerce/server.php']
+    environment: { PHP_CLI_SERVER_WORKERS: '4' }
+    ports: ['8091:8091']
+    volumes: [mock-data:/data]
+
+  # ---- PHP toolchain (tests, migrator CLI) ------------------------------------
+  tools:
+    profiles: [tools]
+    build: ./tools
+    working_dir: /app/migrator
+    volumes: ['.:/app']
+    environment:
+      MAGENTO_URL: http://magento:8082
+      MAGENTO_ADMIN_USER: admin
+      MAGENTO_ADMIN_PASSWORD: ${MAGENTO_ADMIN_PASSWORD:-Admin12345!}
+      SHOPIFY_URL: ${SHOPIFY_URL:-http://shopify-mock:8090}
+      SHOPIFY_TOKEN: ${SHOPIFY_TOKEN:-mock-token}
+      BIGCOMMERCE_URL: ${BIGCOMMERCE_URL:-http://bigcommerce-mock:8091}
+      BIGCOMMERCE_TOKEN: ${BIGCOMMERCE_TOKEN:-mock-token}
+
+volumes:
+  wp-db:
+  wp-html:
+  mage-db:
+  mage-search:
+  mage-code-etc:
+  mage-media:
+  mock-data:
