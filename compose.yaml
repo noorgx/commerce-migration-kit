@@ -44,6 +44,8 @@ services:
     image: opensearchproject/opensearch:2.19.8
     environment:
       discovery.type: single-node
+      # Test store: a nearly full disk (CI runners) must not block index creation.
+      cluster.routing.allocation.disk.threshold_enabled: 'false'
       DISABLE_SECURITY_PLUGIN: 'true'
       DISABLE_INSTALL_DEMO_CONFIG: 'true'
       OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m

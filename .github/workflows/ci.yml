@@ -104,13 +104,19 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Free runner disk (Magento + sample data + OpenSearch need about 15 GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - name: Build images
         run: docker compose --profile magento --profile targets --profile tools build
       - name: Start Magento (installs on first start) and the targets
         run: |
           docker compose --profile magento --profile targets up -d
-          for i in $(seq 1 120); do curl -sf -o /dev/null http://localhost:8082/rest/V1/directory/currency && break; sleep 10; done
-          docker compose logs --tail 20 magento
+          for i in $(seq 1 120); do
+            curl -sf -o /dev/null http://localhost:8082/rest/V1/directory/currency && exit 0
+            if [ -z "$(docker compose ps -q --status running magento)" ]; then docker compose logs --tail 60 magento; exit 1; fi
+            sleep 10
+          done
+          docker compose logs --tail 60 magento; exit 1
       - name: Migrator dependencies
         run: docker compose run --rm -T tools composer install --no-interaction --no-progress
       - name: Seed 30 customers, 60 orders through Magento checkout
