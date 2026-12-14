@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- Runs inside the WordPress container against real WooCommerce and its database:
+     docker compose exec -w /var/www/html/wp-content/plugins/b2b-subscriptions wordpress php vendor/bin/phpunit -c phpunit.integration.xml -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/Integration/bootstrap.php" colors="true" failOnWarning="true">
+    <testsuites>
+        <testsuite name="integration"><directory>tests/Integration</directory></testsuite>
+    </testsuites>
+</phpunit>
