@@ -22,6 +22,17 @@ Showcase project (not client work). Two parts:
 
 Reports: [docs/results/](docs/results/).
 
+## Screenshots
+Local stack: WordPress 7.2 + WooCommerce 11.3.2 with the plugin, and the Mage-OS source store with Luma sample data.
+
+| | |
+|---|---|
+| ![Guest](docs/screenshots/01-guest-product.png) **Guest:** list price only | ![B2B](docs/screenshots/02-b2b-product.png) **Signed-in B2B buyer:** the volume tiers |
+| ![Cart](docs/screenshots/03-b2b-cart.png) **B2B cart:** 60 boxes at the 50+ tier ($255 saved), subscription item at its tier | ![Admin](docs/screenshots/04-admin-tier-fields.png) **Plugin fields** in the WooCommerce product editor: tiers and renewal interval |
+| ![Magento](docs/screenshots/05-magento-source.png) **Migration source:** Mage-OS storefront with 2,038 products | ![Orders](docs/screenshots/06-magento-orders.png) **302 source orders** placed through checkout, all migrated and reconciled to the cent |
+
+Shopify and BigCommerce were contract-checked mocks locally; live stores need the owner's accounts.
+
 ### WooCommerce speed (k6, 40 req/s, 60 s, 2,401 requests, 0 errors)
 
 | Page | Stock p95 | Tuned p95 |
