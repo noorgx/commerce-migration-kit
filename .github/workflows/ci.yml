@@ -1,0 +1,138 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: woocommerce/plugins/b2b-subscriptions } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.4', extensions: bcmath, coverage: none, tools: composer }
+      - run: composer install --no-interaction --no-progress
+      - name: Unit tests (domain)
+        run: vendor/bin/phpunit
+      - name: PHPStan (WordPress + WooCommerce stubs)
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=2G
+      - name: Syntax check (all PHP files)
+        run: find src -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+  plugin-integration:
+    # Real WordPress 7.2 + WooCommerce 11.3.2 + MariaDB + Redis; tests run inside the container.
+    needs: plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Plugin dependencies (with dev, mounted into the container)
+        run: docker run --rm -v "$PWD/woocommerce/plugins/b2b-subscriptions:/app" -w /app composer:2 install --no-interaction --no-progress --ignore-platform-req=ext-bcmath
+      - name: Start the store
+        run: docker compose --profile woo up -d --build --wait
+      - name: Install WooCommerce and seed
+        run: |
+          curl -s --retry 30 --retry-all-errors --retry-delay 2 -o /dev/null http://localhost:8080/
+          docker compose exec -T wordpress woo-setup
+      - name: Integration tests
+        run: docker compose exec -T -w /var/www/html/wp-content/plugins/b2b-subscriptions wordpress php vendor/bin/phpunit -c phpunit.integration.xml
+      - name: Store logs on failure
+        if: failure()
+        run: docker compose --profile woo logs --tail 100
+
+  migrator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: migrator } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.4', extensions: bcmath, pdo_sqlite, coverage: none, tools: composer }
+      - run: composer install --no-interaction --no-progress
+      - name: Unit tests
+        run: vendor/bin/phpunit --testsuite unit
+      - name: Contract tests (Shopify 2026-07 schema, BigCommerce OpenAPI)
+        run: vendor/bin/phpunit --testsuite contract
+      - name: PHPStan
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: deploy/terraform } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+
+  images:
+    # Build the images we ship and fail on fixable HIGH/CRITICAL CVEs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { name: wordpress, dockerfile: woocommerce/Dockerfile, context: . }
+          - { name: tools, dockerfile: tools/Dockerfile, context: tools }
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f ${{ matrix.dockerfile }} -t cmk-${{ matrix.name }}:ci ${{ matrix.context }}
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: cmk-${{ matrix.name }}:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  e2e:
+    # Mage-OS with sample data -> both target stand-ins -> reconciliation must be clean.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: migrator
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free runner disk (Magento + sample data + OpenSearch need about 15 GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Build images
+        run: docker compose --profile magento --profile targets --profile tools build
+      - name: Start Magento (installs on first start) and the targets
+        run: |
+          docker compose --profile magento --profile targets up -d
+          for i in $(seq 1 120); do
+            curl -sf -o /dev/null http://localhost:8082/rest/V1/directory/currency && exit 0
+            if [ -z "$(docker compose ps -q --status running magento)" ]; then docker compose logs --tail 60 magento; exit 1; fi
+            sleep 10
+          done
+          docker compose logs --tail 60 magento; exit 1
+      - name: Migrator dependencies
+        run: docker compose run --rm -T tools composer install --no-interaction --no-progress
+      - name: Seed 30 customers, 60 orders through Magento checkout
+        run: docker compose run --rm -T tools php scripts/seed-magento.php 30 60
+      - name: Migrate to Shopify, rerun (must write nothing), reconcile
+        run: |
+          docker compose run --rm -T tools php bin/migrate migrate --target=shopify
+          docker compose run --rm -T tools sh -c "php bin/migrate migrate --target=shopify | tee /tmp/second.txt; grep -E '^\s+(products|customers|orders)\s' /tmp/second.txt | awk '{ if (\$3 != 0) exit 1 }'"
+          docker compose run --rm -T tools php bin/migrate reconcile --target=shopify --sample=100
+      - name: Migrate to BigCommerce, reconcile
+        run: |
+          docker compose run --rm -T tools php bin/migrate migrate --target=bigcommerce
+          docker compose run --rm -T tools php bin/migrate reconcile --target=bigcommerce --sample=100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reconciliation
+          path: migrator/var/reconcile-*
+          retention-days: 14
