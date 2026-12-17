@@ -1,0 +1,6 @@
+01-guest-product.png: "Guest: list price only"
+02-b2b-product.png: "Signed-in B2B buyer: the volume tiers"
+03-b2b-cart.png: "B2B cart: 60 boxes at the 50+ tier ($255 saved), subscription item at its tier"
+04-admin-tier-fields.png: "Plugin fields in the WooCommerce product editor: tiers and renewal interval"
+05-magento-source.png: "Migration source: Mage-OS storefront with 2,038 products"
+06-magento-orders.png: "302 source orders placed through checkout, all migrated and reconciled to the cent"
